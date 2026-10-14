@@ -1,0 +1,69 @@
+# Bench wiring config for the nt124 functional test suite.
+#
+# Copy this file to bench.toml (untracked -- it's specific to your physical
+# bench, not the repo) and fill in the real device path for each port's
+# external USB-to-serial adapter.
+#
+# The nt124 port index (0..3) is fixed by the firmware (usb.c uart_lookup[])
+# and never changes. The only bench-specific thing is which serial adapter
+# is physically wired (TX/RX, and RTS/CTS/DTR/DSR/DCD/RI if you're testing
+# modem lines) to that port.
+#
+# Prefer /dev/serial/by-id/... over /dev/ttyUSBn: ttyUSBn numbering is NOT
+# stable across replugs or reboots, but by-id paths are (they're derived
+# from the adapter's USB serial number). List them with:
+#     ls -l /dev/serial/by-id/
+#
+# Identifying which adapter is wired to which nt124 port: there's no way to
+# discover this automatically. Plug in adapters one at a time, or drive one
+# nt124 port at a time with Port.set_control_lines()/send_break() and watch
+# which candidate ttyUSB's DSR/CTS/RI line reacts (a peer.dsr / peer.cts /
+# peer.ri poll loop, or `python -m serial.tools.miniterm --rts 1` sends).
+
+[port.0]
+peer = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A9W8SWYD-if00-port0"
+
+[port.1]
+peer = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A9LYQZYL-if00-port0"
+
+[port.2]
+peer = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A9V2F38W-if00-port0"
+
+[port.3]
+peer = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A94S4LD9-if00-port0"
+
+[bus_pirate]
+port = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A800ek6l-if00-port0"
+baud = 115200
+setup = [
+    "m",   # mode menu
+    "4",   # select I2C
+    "2",   # select speed
+    "P",   # enable pull-up resistors
+]
+
+[bus_pirate.modes]
+rs232 = [
+    "[0x40 0x02 0x11]",
+    "[0x40 0x03 0x11]",
+    "[0x40 0x06 0x00]",
+    "[0x40 0x07 0x00]",
+]
+rs422 = [
+    "[0x40 0x02 0x33]",
+    "[0x40 0x03 0x33]",
+    "[0x40 0x06 0x00]",
+    "[0x40 0x07 0x00]",
+]
+rs485 = [
+    "[0x40 0x02 0x22]",
+    "[0x40 0x03 0x22]",
+    "[0x40 0x06 0x00]",
+    "[0x40 0x07 0x00]",
+]
+loopback = [
+    "[0x40 0x02 0x00]",
+    "[0x40 0x03 0x00]",
+    "[0x40 0x06 0x00]",
+    "[0x40 0x07 0x00]",
+]
