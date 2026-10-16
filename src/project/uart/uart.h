@@ -38,6 +38,8 @@ typedef enum {
 #ifdef UART_TRACE_ENABLED
 #define UART_TRACE(dev, line) do_uart_trace(dev, line)
 #define UART_TRACE_BUF_SIZE 64
+struct uart_t;
+void do_uart_trace(struct uart_t *dev, int line);
 #else
 #define UART_TRACE(dev, line)
 #endif
