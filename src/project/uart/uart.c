@@ -185,12 +185,12 @@ uint32_t tim_table[][6] = {
 
 /* Time to delay TX empty notification, rounded up to nearest millisecond */
 int tx_empty_delay[] = {
-	16, //   1200
-	8, //   2400
-	4, //   4800
-	2, //   9600
-	1, //  14400
-	1, //  19200
+	17, //   1200
+	9, //   2400
+	5, //   4800
+	3, //   9600
+	2, //  14400
+	2, //  19200
 	1, //  28800
 	1, //  38400
 	1, //  57600
@@ -610,8 +610,15 @@ inline static void usbuart_usb_out_cb(struct uart_t *uart, usbd_device *dev) {
 			len = usbd_ep_read_packet(dev, uart->ep, uart->buffers[uart->tx_curr_buffer_index], CDCACM_PACKET_SIZE);
 		}
 		if ((uart->tx_state != TX_WORKING) && (len)) {
-			gpio_set(uart->hardware->dir.port, uart->hardware->dir.pin);
-			uart->tx_empty = false;
+			// Cancel the TX-empty countdown and mark busy before raising dir,
+			// or SysTick can see TX_IDLE and drop dir mid-transmission.
+			CM_ATOMIC_BLOCK() {
+				uart->tx_empty_count_down = -1;
+				uart->tx_state = TX_WORKING;
+				uart->tx_empty = false;
+				gpio_set(uart->hardware->dir.port, uart->hardware->dir.pin);
+				disable_systick_if_unused();
+			}
 			uart->tx_dma_buffer_index = uart->tx_curr_buffer_index;
 			// disable the DMA channel (It should already be disabled when the state is set to TX_IDLE)
 			dma_disable_channel(uart->hardware->tx.dma, uart->hardware->tx.channel);
@@ -620,8 +627,6 @@ inline static void usbuart_usb_out_cb(struct uart_t *uart, usbd_device *dev) {
 			dma_set_memory_address(uart->hardware->tx.dma, uart->hardware->tx.channel, (uint32_t)(uart->buffers[uart->tx_dma_buffer_index]));
 			dma_set_number_of_data(uart->hardware->tx.dma, uart->hardware->tx.channel, len);
 			uart->tx_curr_buffer_index = ((uart->tx_curr_buffer_index + 1) % NUM_TX_BUFFERS);
-			// set to (Working)
-			uart->tx_state = TX_WORKING;
 			// enable the uart TX DMA interrupt
 			usart_enable_tx_dma(uart->hardware->usart);
 			// enable DMA channel
