@@ -160,27 +160,29 @@ uint32_t baud_list[] = {
 	  1200,  2400,  4800,  9600, 14400,
 	 19200, 28800, 38400, 57600,115200,230400,
 };
-// NOTE: I an not certain these values are correct. (these are the values I got from my spredsheet)
+// Idle timeout for the RX timer (TIM2-TIM5, on APB1). Timeout = bits / baud, in seconds, where bits
+// is the frame length times the frame count below. The timer clock is 72MHz (APB1 is 36MHz, and the
+// timer clock is doubled when the APB prescaler is not 1), so
+//   ticks = 72000000 * bits / baud,  PSC = ticks / 65536 (rounded down),  CNT = ticks / (PSC + 1)
+// which keeps CNT within the 16-bit counter. The column after each row is the timeout in ms.
 uint32_t tim_table[][6] = {
-	// using rcc_clock_setup_in_hse_8mhz_out_72mhz():  rcc_ppre2_frequency == 24MHz
-
 	// 30 bits (3 frames)     33 bits (3 frames)     36 bits (3 frames)
 	// TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT
-	{         9, 60000,             10, 60000,             10, 65455}, //   1200	0.025       	0.0275      	0.03
-	{         4, 60000,              5, 55000,              5, 60000}, //   2400	0.0125      	0.01375     	0.015
-	{         2, 50000,              2, 55000,              2, 60000}, //   4800	0.00625     	0.006875    	0.0075
-	{         1, 37500,              1, 41250,              1, 45000}, //   9600	0.003125    	0.0034375   	0.00375
-	{         0, 50000,              0, 55000,              0, 60000}, //  14400	0.0020833333	0.0022916666	0.0025
-	{         0, 37500,              0, 41250,              0, 45000}, //  19200	0.0015625   	0.00171875  	0.001875
-	{         0, 25000,              0, 27500,              0, 30000}, //  28800	0.0010416666	0.0011458333	0.00125
-	{         0, 18750,              0, 20625,              0, 22500}, //  38400	0.00078125  	0.000859375 	0.0009375
-	{         0, 12500,              0, 13750,              0, 15000}, //  57600	0.0005208333	0.000572917 	0.000625
+	{        27, 64286,             30, 63871,             32, 65455}, //   1200	25      	27.5    	30
+	{        13, 64286,             15, 61875,             16, 63529}, //   2400	12.5    	13.75   	15
+	{         6, 64286,              7, 61875,              8, 60000}, //   4800	6.25    	6.875   	7.5
+	{         3, 56250,              3, 61875,              4, 54000}, //   9600	3.125   	3.4375  	3.75
+	{         2, 50000,              2, 55000,              2, 60000}, //  14400	2.0833  	2.2917  	2.5
+	{         1, 56250,              1, 61875,              2, 45000}, //  19200	1.5625  	1.71875 	1.875
+	{         1, 37500,              1, 41250,              1, 45000}, //  28800	1.0417  	1.1458  	1.25
+	{         0, 56250,              0, 61875,              1, 33750}, //  38400	0.78125 	0.859375	0.9375
+	{         0, 37500,              0, 41250,              0, 45000}, //  57600	0.5208  	0.5729  	0.625
 	// 60 bits (6 frames)     66 bits (6 frames)     72 bits (6 frames)
 	// TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT
-	{         0, 12500,              0, 13750,              0, 15000}, // 115200	0.000520833 	0.0005729167	0.000625
+	{         0, 37500,              0, 41250,              0, 45000}, // 115200	0.5208  	0.5729  	0.625
 	// 120 bits (12 frames)   132 bits (12 frames)   144 bits (12 frames)
 	// TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT
-	{         0, 12500,              0, 13750,              0, 15000}, // 230400	0.000520833 	0.0005729167	0.000625
+	{         0, 37500,              0, 41250,              0, 45000}, // 230400	0.5208  	0.5729  	0.625
 };
 
 /* Time to delay TX empty notification, rounded up to nearest millisecond */
@@ -813,6 +815,14 @@ void UART3_TX_DMA_ISR(void) { uart_TX_DMA_empty(&uarts[2]); }
 void UART4_TX_DMA_ISR(void) { uart_TX_DMA_empty(&uarts[3]); }
 
 static void process_rx(struct uart_t *dev) {
+	// Nothing received since DMA was last re-armed, but the previous buffer is still unsent:
+	// re-arming again would overwrite it. Resume DMA as it was and retry the send.
+	if ((dev->rx_state & RX_NEED_SERVICE) &&
+	    DMA_CNDTR(dev->hardware->rx.dma, dev->hardware->rx.channel) == RX_BUFFER_SIZE) {
+		dma_enable_channel(dev->hardware->rx.dma, dev->hardware->rx.channel);
+		send_rx(dev);
+		return;
+	}
 	// If RX_NEED_SERVICE is still set, send_rx() hasn't managed to deliver
 	// the previous buffer yet -- but DMA has already been re-armed into
 	// the other buffer regardless of that (see uart_RX_DMA/uart_RX_timer),
