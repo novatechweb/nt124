@@ -185,20 +185,20 @@ uint32_t tim_table[][6] = {
 	{         0, 37500,              0, 41250,              0, 45000}, // 230400	0.5208  	0.5729  	0.625
 };
 
-/* Time to delay TX empty notification, rounded up to nearest millisecond */
-int tx_empty_delay[] = {
-	17, //   1200
-	9, //   2400
-	5, //   4800
-	3, //   9600
-	2, //  14400
-	2, //  19200
-	1, //  28800
-	1, //  38400
-	1, //  57600
-	1, // 115200
-	1, // 230400
-};
+/* Frame length in bits: start + the USART word (dev->bits, parity included) + stop bits
+ * (1.5 counts as 2 to round up). */
+static uint32_t frame_bits(const struct uart_t *dev) {
+	uint32_t stop = (dev->stopbits == USART_STOPBITS_1_5 || dev->stopbits == USART_STOPBITS_2) ? 2 : 1;
+	return 1 + dev->bits + stop;
+}
+
+/* Time to delay TX empty notification and the dir drop, rounded up to nearest millisecond.
+ * The countdown starts when the last byte is loaded into the USART, with up to two frames still
+ * on the wire. */
+static int tx_empty_delay_ms(const struct uart_t *dev) {
+	uint32_t bits = 2 * frame_bits(dev);
+	return (int)((bits * 1000 + dev->baud - 1) / dev->baud);
+}
 
 /* Time to buffer ctrl line changes rounded up to nearest millisecond */
 int ctrl_delay[] = {
@@ -240,7 +240,7 @@ static void schedule_ctrl_update(struct uart_t *dev, bool tx_empty) {
 		CM_ATOMIC_BLOCK() {
 			/* Set appropriate down counter if it isn't already counting */
 			if (tx_empty && dev->tx_empty_count_down == -1)
-				dev->tx_empty_count_down = tx_empty_delay[dev->baud_index];
+				dev->tx_empty_count_down = tx_empty_delay_ms(dev);
 			else if(!tx_empty && dev->ctrl_count_down == -1)
 				dev->ctrl_count_down = ctrl_delay[dev->baud_index];
 
@@ -373,8 +373,7 @@ static void set_uart_parameters(struct uart_t *dev) {
 		// including the no-longer-listed 300 -- see the comment on
 		// baud_list[] above) to the slowest supported baud instead of
 		// leaving the loop with index == -1, which left dev->baud_index
-		// == -1 and was used later to index ctrl_delay[]/tx_empty_delay[]
-		// out of bounds.
+		// == -1 and was used later to index ctrl_delay[] out of bounds.
 		if (index > 0 && dev->baud < baud_list[index]) {
 			continue;
 		}
