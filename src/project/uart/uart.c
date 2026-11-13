@@ -378,19 +378,14 @@ static void set_uart_parameters(struct uart_t *dev) {
 			continue;
 		}
 		dev->baud = baud_list[index];
-		if (	// FRAME LENGTH = 10 BITS
-			(dev->bits == 8 && dev->parity == USART_PARITY_NONE && (dev->stopbits == USART_STOPBITS_1 || dev->stopbits == USART_STOPBITS_0_5)) )
-		{
+		uint32_t frame = frame_bits(dev);
+		if (frame <= 10) {
 			TIMx_PSC = tim_table[index][0];
 			TIMx_CNT = tim_table[index][1];
-		} else if (	// FRAME LENGTH = 12 BITS
-			(dev->bits == 8 && (dev->parity == USART_PARITY_EVEN || dev->parity == USART_PARITY_ODD) && (dev->stopbits == USART_STOPBITS_2 || dev->stopbits == USART_STOPBITS_1_5)) ||
-			(dev->bits == 9 &&  dev->parity == USART_PARITY_NONE                                     && (dev->stopbits == USART_STOPBITS_2 || dev->stopbits == USART_STOPBITS_1_5)) )
-		{
+		} else if (frame >= 12) {
 			TIMx_PSC = tim_table[index][4];
 			TIMx_CNT = tim_table[index][5];
-		} else
-		{	// FRAME LENGTH = 11 BITS
+		} else {	// FRAME LENGTH = 11 BITS
 			TIMx_PSC = tim_table[index][2];
 			TIMx_CNT = tim_table[index][3];
 		}
