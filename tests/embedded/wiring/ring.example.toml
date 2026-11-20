@@ -1,0 +1,55 @@
+# Shared multi-drop wiring for the nt124 on-target embedded test suite.
+# Used by any mode where every port sits on one shared medium rather than
+# being paired off -- RS485 2-wire, the RS422 4-wire bus and the fiber
+# multi-drop ring (ECHO) all use this same file, but interpret it
+# differently:
+#
+# RS422 4-wire bus: master/slave. The LAST port in this list is the master;
+# every other port is a slave and their order doesn't matter. The master's
+# TX pair goes to every slave's RX, and the slaves' TX pairs are joined and
+# go to the master's RX. A master transmission reaches every slave (not the
+# master itself); a slave's reaches only the master.
+#
+# RS485 2-wire: a true shared electrical bus. Every port sees every other
+# port's traffic; the list order has no meaning at all (any port can see
+# any other port's traffic, there's no "a/b" pairing to name here the way
+# wiring/pairs.toml has for point-to-point).
+#
+# Fiber multi-drop ring (ECHO): NOT symmetric. This is a physical
+# daisy-chain, not a shared bus -- order matters here, and must match the
+# actual physical cabling sequence (each port's fiber-out feeds the next
+# port's fiber-in). Exactly one port, the LAST one in this list by
+# convention, must be physically configured (via I2C port expander -- a
+# real hardware setting, not something firmware or RTS selects) in
+# point-to-point mode rather than ECHO mode. That port acts as a
+# non-relaying master/terminator: it sees every transmission from every
+# other port (since all of them are "upstream" of it in the chain), but
+# never relays anything onward itself. A transmission from any other
+# port only reaches the ports listed after it, up to and including the
+# master -- not the whole ring. Only the master gets a genuine
+# self-loop-back of its own transmission, since its own signal is the
+# only one that completes the full physical loop back to its origin.
+# Putting the master last, rather than first, means "who receives this"
+# is always just "every port at a higher list index" -- no wraparound,
+# no special-casing the master separately.
+#
+# Copy this file to ring.toml (untracked -- fixture-specific, not the
+# repo) and fill in which /dev/ttyNT* devices are on this fixture, in the
+# correct order for whichever mode you're using it for.
+#
+# This fixture's RS485 2-wire wiring: all 8 ports on one bus, ttyNT8
+# through ttyNT15 (order irrelevant for this mode).
+#
+# List available ports with:
+#     ls /dev/ttyNT*
+
+ports = [
+    "/dev/ttyNT8",
+    "/dev/ttyNT9",
+    "/dev/ttyNT10",
+    "/dev/ttyNT11",
+    "/dev/ttyNT12",
+    "/dev/ttyNT13",
+    "/dev/ttyNT14",
+    "/dev/ttyNT15",
+]

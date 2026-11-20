@@ -30,6 +30,8 @@ generated.*.ld
 
 # nt124 test suite: bench-specific hardware config, not portable
 tests/bench.toml
+tests/embedded/wiring/*.toml
+!tests/embedded/wiring/*.example.toml
 *.egg-info/
 __pycache__/
 

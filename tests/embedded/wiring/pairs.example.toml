@@ -1,0 +1,61 @@
+# Port wiring for the nt124 on-target embedded test suite.
+#
+# Copy this file to pairs.toml (untracked -- it's specific to this
+# fixture's physical wiring, not the repo) and fill in which /dev/ttyNT*
+# devices are physically connected to each other.
+#
+# Used by any mode wiring the fixture into point-to-point pairs rather
+# than a shared bus -- fiber point-to-point (full-duplex, support.py's
+# PairTestCase), RS485 2-wire point-to-point (half-duplex --
+# support.py's RS485PairTestCase, see its docstring), and RS422 4-wire
+# point-to-point (full-duplex, same PairTestCase as fiber -- see
+# modes/rs422_point_to_point.py) all use this same file and format, the
+# same way wiring/ring.toml is shared between RS485 2-wire's bus mode and
+# fiber ECHO. Whichever mode you're setting up for, fill in the entries
+# below to match that mode's actual physical patching -- re-edit this file
+# when you switch which mode is physically wired.
+#
+# Unlike tests/bench.toml (which maps each nt124 port to a separate
+# external USB-to-serial adapter), this fixture wires nt124 ports directly
+# to *other* nt124 ports, so each entry here is a pair of device paths, not
+# a port index and a peer path. Which physical port each /dev/ttyNT* number
+# maps to is whatever the kernel driver assigns; there's no need to know or
+# record that mapping here, only which device nodes are wired together.
+#
+# This fixture, fiber point-to-point (the entries below): two 4-port
+# cards, wired card-to-card (not looped back within the same card) --
+# ttyNT0-3 are card 1's ports, ttyNT4-7 are card 2's, and each pair crosses
+# from one card to the other: 0<->4, 1<->5, 2<->6, 3<->7.
+#
+# This fixture, RS485 2-wire point-to-point, or RS422 4-wire point-to-point
+# (replace the entries below with these when patched for either of those
+# modes instead -- same ports, same pairing, only the transceiver
+# mode-select and the physical wiring itself -- A/B pair vs. crossed
+# TX+/TX-/RX+/RX- pairs -- differ): the other two 4-port cards, same
+# crossing pattern -- ttyNT8-11 are card 3's ports, ttyNT12-15 are card
+# 4's, paired 8<->12, 9<->13, 10<->14, 11<->15.
+#
+# Identifying which /dev/ttyNT* devices are paired: there's no way to
+# discover this automatically from software alone. Either track it from
+# how the patch cables were run, or drive one port at a time (e.g.
+# `python3 -m serial.tools.miniterm /dev/ttyNT0`, type a character, see
+# which other /dev/ttyNT* device it shows up on).
+#
+# List available ports with:
+#     ls /dev/ttyNT*
+
+[[pair]]
+a = "/dev/ttyNT0"
+b = "/dev/ttyNT4"
+
+[[pair]]
+a = "/dev/ttyNT1"
+b = "/dev/ttyNT5"
+
+[[pair]]
+a = "/dev/ttyNT2"
+b = "/dev/ttyNT6"
+
+[[pair]]
+a = "/dev/ttyNT3"
+b = "/dev/ttyNT7"
