@@ -192,9 +192,9 @@ static uint32_t frame_bits(const struct uart_t *dev) {
 	return 1 + dev->bits + stop;
 }
 
-/* Time to delay TX empty notification and the dir drop, rounded up to nearest millisecond.
+/* Minimum time to delay TX empty notification and the dir drop, rounded up to nearest millisecond.
  * The countdown starts when the last byte is loaded into the USART, with up to two frames still
- * on the wire. */
+ * on the wire; sys_tick_handler() also waits for the USART's TC flag. */
 static int tx_empty_delay_ms(const struct uart_t *dev) {
 	uint32_t bits = 2 * frame_bits(dev);
 	return (int)((bits * 1000 + dev->baud - 1) / dev->baud);
@@ -329,7 +329,9 @@ void sys_tick_handler(void) {
 	bool update_sent = false;
 
 	for (i = 0; i < sizeof(uarts)/sizeof(uarts[0]); i++) {
-		if (uarts[i].tx_empty_count_down == 0) {
+		/* A byte held behind CTS leaves TC clear, so keep waiting for it. */
+		if (uarts[i].tx_empty_count_down == 0 &&
+		    (USART_SR(uarts[i].hardware->usart) & USART_SR_TC)) {
 			if (uarts[i].tx_state == TX_IDLE) {
 				gpio_clear(uarts[i].hardware->dir.port,
 					   uarts[i].hardware->dir.pin);
