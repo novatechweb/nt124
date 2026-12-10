@@ -1,0 +1,15 @@
+[[pair]]
+a = "/dev/ttyNT0"
+b = "/dev/ttyNT4"
+
+[[pair]]
+a = "/dev/ttyNT1"
+b = "/dev/ttyNT5"
+
+[[pair]]
+a = "/dev/ttyNT2"
+b = "/dev/ttyNT6"
+
+[[pair]]
+a = "/dev/ttyNT3"
+b = "/dev/ttyNT7"

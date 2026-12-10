@@ -38,6 +38,8 @@ typedef enum {
 #ifdef UART_TRACE_ENABLED
 #define UART_TRACE(dev, line) do_uart_trace(dev, line)
 #define UART_TRACE_BUF_SIZE 64
+struct uart_t;
+void do_uart_trace(struct uart_t *dev, int line);
 #else
 #define UART_TRACE(dev, line)
 #endif
@@ -58,9 +60,9 @@ struct uart_t {
 	uint8_t rx_buffer[NUM_RX_BUFFERS][RX_BUFFER_SIZE];
 	/* TX variables */
 	volatile tx_state_type_e tx_state;
-	int tx_num_to_send;
-	uint8_t tx_curr_buffer_index;	// buffers index to place new characters into.
-	uint8_t tx_dma_buffer_index;	// buffers index currently being used by DMA.
+	volatile int tx_num_to_send;
+	volatile uint8_t tx_curr_buffer_index;	// buffers index to place new characters into.
+	volatile uint8_t tx_dma_buffer_index;	// buffers index currently being used by DMA.
 	uint8_t buffers[NUM_TX_BUFFERS][TX_BUFFER_SIZE];
 	/* Hardware register values for UART */
 	struct platform_uart_t *hardware;
@@ -69,7 +71,6 @@ struct uart_t {
 	bool tx_empty;
 	volatile int tx_empty_count_down;
 	volatile int ctrl_count_down;
-	int ctrl_update_retries;
 #ifdef UART_TRACE_ENABLED
 	volatile uint16_t trace_buf[UART_TRACE_BUF_SIZE];
 	volatile uint32_t trace_count;

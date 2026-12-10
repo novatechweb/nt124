@@ -17,18 +17,25 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <stdbool.h>
 #include <stdlib.h>
 
 #include <libopencm3/cm3/nvic.h>
 #include <libopencm3/usb/usbd.h>
 #include <libopencm3/usb/cdc.h>
 #include <libopencm3/cm3/scb.h>
+#include <libopencm3/cm3/cortex.h>
 #include <libopencm3/stm32/rcc.h>
 
 #include "uart/uart.h"
 
 #include "platform/platform.h"
 #include "usb/usb.h"
+
+// Set by USB_ISR(), consumed by usb_task()'s thread-mode loop -- see
+// USB_ISR() for why this needs no extra locking beyond the IRQ
+// disable/enable bracket itself.
+volatile bool usb_poll_needed = false;
 
 #define BOARD_IDENT             "NovaTech USB to serial"
 
@@ -45,8 +52,6 @@
 extern struct uart_t uarts[];
 
 usbd_device * usbdev;
-
-static char *get_dev_unique_id(char *serial_no);
 
 static int configured;
 
@@ -217,16 +222,10 @@ static const struct usb_config_descriptor config = {
 	.interface = ifaces,
 };
 
-char serial_no[9];
-
 static const char *usb_strings[] = {
 	"NovaTech LLC",
 	BOARD_IDENT,
 	(char *)SERIALNO_FLASH_LOCATION,
-	"Port 1",
-	"Port 2",
-	"Port 3",
-	"Port 4",
 };
 
 const int uart_lookup[] = {
@@ -319,7 +318,6 @@ static enum usbd_request_return_codes nt124_get_txempty_callback(usbd_device *de
 {
 	(void)dev_;
 	(void)complete;
-	register uint16_t pin_state;
 	struct uart_t *uart;
 
 	if (req->bRequest != NT124_USB_REQ_GET_TXEMPTY)
@@ -422,25 +420,6 @@ static void nt124_set_config(usbd_device *dev_, uint16_t wValue)
 /* We need a special large control buffer for this device: */
 uint8_t usbd_control_buffer[256];
 
-static char *get_dev_unique_id(char *s)
-{
-	uint32_t unique_id = *unique_id_p +
-			*(unique_id_p + 1) +
-			*(unique_id_p + 2);
-        int i;
-
-        /* Fetch serial number from chip's unique ID */
-        for(i = 0; i < 8; i++) {
-                s[7-i] = ((unique_id >> (4*i)) & 0xF) + '0';
-        }
-        for(i = 0; i < 8; i++)
-                if(s[i] > '9')
-                        s[i] += 'A' - '9' - 1;
-	s[8] = 0;
-
-	return s;
-}
-
 void usb_init(void) {
 	// reset that the USB is not configured
 	configured = 0;
@@ -448,21 +427,39 @@ void usb_init(void) {
 	usb_platform_init();
 
 	// Initilize the USB stack
-	get_dev_unique_id(serial_no);
 	usbdev = usbd_init(&USB_DRIVER, &dev, &config, usb_strings,
 			    sizeof(usb_strings)/sizeof(char *),
 			    usbd_control_buffer, sizeof(usbd_control_buffer));
 	usbd_register_set_config_callback(usbdev, nt124_set_config);
 	
-	// setup the ISR
+	// setup the ISR -- USB_ISR() only flags that usbd_poll() is due; the
+	// actual call happens from usb_task()'s thread-mode loop, the one
+	// place all USB work is meant to happen.
 	nvic_set_priority(USB_IRQ, IRQ_PRI_USB);
-	nvic_disable_irq(USB_IRQ);
+	nvic_enable_irq(USB_IRQ);
 }
 
 
 void usb_task(void) {
 	while(1) {
-		usbd_poll(usbdev);
+		if (usb_poll_needed) {
+			usb_poll_needed = false;
+			// Global critical section around usbd_poll() itself now
+			// that it's only called when real USB activity triggered
+			// it (bounded by actual bus traffic, not a tight spin
+			// loop). CM_ATOMIC_BLOCK() (not a plain cm_disable_interrupts()/
+			// cm_enable_interrupts() pair) because usbd_poll() can
+			// synchronously call back into code (e.g.
+			// schedule_ctrl_update()) that has its own nested critical
+			// section -- a plain pair doesn't nest safely.
+			CM_ATOMIC_BLOCK() {
+				usbd_poll(usbdev);
+			}
+			// Only now, after usbd_poll() has cleared whatever ISTR
+			// condition(s) triggered USB_ISR(), is it safe to let it
+			// fire again.
+			nvic_enable_irq(USB_IRQ);
+		}
 	}
 }
 
@@ -472,7 +469,10 @@ void usb_task(void) {
  */
 
 void USB_ISR(void) {
+	// Disabled here, not re-enabled until usb_task()'s thread-mode loop
+	// has actually called usbd_poll() -- this IRQ physically can't fire
+	// again in the meantime, which is what makes usb_poll_needed safe
+	// without any extra locking (single writer, gated by this).
 	nvic_disable_irq(USB_IRQ);
-	usbd_poll(usbdev);
-	nvic_enable_irq(USB_IRQ);
+	usb_poll_needed = true;
 }

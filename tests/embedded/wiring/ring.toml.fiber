@@ -1,0 +1,10 @@
+ports = [
+    "/dev/ttyNT5",
+    "/dev/ttyNT6",
+    "/dev/ttyNT7",
+    "/dev/ttyNT3",
+    "/dev/ttyNT2",
+    "/dev/ttyNT1",
+    "/dev/ttyNT0",
+    "/dev/ttyNT4",
+]

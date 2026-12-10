@@ -59,7 +59,6 @@ struct uart_t uarts[] = {
 		.tx_empty_count_down = -1,
 		.tx_empty = true,
 		.ctrl_count_down = -1,
-		.ctrl_update_retries = 0,
 #ifdef UART_TRACE_ENABLED
 		.trace_count = 0,
 #endif
@@ -87,7 +86,6 @@ struct uart_t uarts[] = {
 		.tx_empty_count_down = -1,
 		.tx_empty = true,
 		.ctrl_count_down = -1,
-		.ctrl_update_retries = 0,
 #ifdef UART_TRACE_ENABLED
 		.trace_count = 0,
 #endif
@@ -115,7 +113,6 @@ struct uart_t uarts[] = {
 		.tx_empty_count_down = -1,
 		.tx_empty = true,
 		.ctrl_count_down = -1,
-		.ctrl_update_retries = 0,
 #ifdef UART_TRACE_ENABLED
 		.trace_count = 0,
 #endif
@@ -143,61 +140,68 @@ struct uart_t uarts[] = {
 		.tx_empty_count_down = -1,
 		.tx_empty = true,
 		.ctrl_count_down = -1,
-		.ctrl_update_retries = 0,
 #ifdef UART_TRACE_ENABLED
 		.trace_count = 0,
 #endif
 	},
 };
 
-
+// 300 baud is not on this list: it's below the slowest baud representable
+// by the STM32 USART's 16-bit BRR divisor register on this board's clock
+// setup (72MHz APB2 for USART1, 36MHz APB1 for USART2/3/UART4 -- minimum
+// representable baud is clock/65535, i.e. ~1099 baud and ~549 baud
+// respectively). usart_set_baudrate() (libopencm3) computes BRR as a
+// plain clock/baud divide with no bounds checking, so requesting 300 baud
+// silently overflows that 16-bit register -- the hardware only latches
+// the low 16 bits, producing a real but completely wrong actual bit rate
+// (observed: ~1659 baud on USART1 when 300 was requested) instead of an
+// error. 1200 baud and up all fit within 16 bits on every port here.
 uint32_t baud_list[] = {
-	   300,  1200,  2400,  4800,  9600, 14400,
+	  1200,  2400,  4800,  9600, 14400,
 	 19200, 28800, 38400, 57600,115200,230400,
 };
-// NOTE: I an not certain these values are correct. (these are the values I got from my spredsheet)
+// Idle timeout for the RX timer (TIM2-TIM5, on APB1). Timeout = bits / baud, in seconds, where bits
+// is the frame length times the frame count below. The timer clock is 72MHz (APB1 is 36MHz, and the
+// timer clock is doubled when the APB prescaler is not 1), so
+//   ticks = 72000000 * bits / baud,  PSC = ticks / 65536 (rounded down),  CNT = ticks / (PSC + 1)
+// which keeps CNT within the 16-bit counter. The column after each row is the timeout in ms.
 uint32_t tim_table[][6] = {
-	// using rcc_clock_setup_in_hse_8mhz_out_72mhz():  rcc_ppre2_frequency == 24MHz
-
 	// 30 bits (3 frames)     33 bits (3 frames)     36 bits (3 frames)
 	// TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT
-	{        36, 64865,             40, 64390,             43, 65455}, //    300	0.1         	0.11        	0.12
-	{         9, 60000,             10, 60000,             10, 65455}, //   1200	0.025       	0.0275      	0.03
-	{         4, 60000,              5, 55000,              5, 60000}, //   2400	0.0125      	0.01375     	0.015
-	{         2, 50000,              2, 55000,              2, 60000}, //   4800	0.00625     	0.006875    	0.0075
-	{         1, 37500,              1, 41250,              1, 45000}, //   9600	0.003125    	0.0034375   	0.00375
-	{         0, 50000,              0, 55000,              0, 60000}, //  14400	0.0020833333	0.0022916666	0.0025
-	{         0, 37500,              0, 41250,              0, 45000}, //  19200	0.0015625   	0.00171875  	0.001875
-	{         0, 25000,              0, 27500,              0, 30000}, //  28800	0.0010416666	0.0011458333	0.00125
-	{         0, 18750,              0, 20625,              0, 22500}, //  38400	0.00078125  	0.000859375 	0.0009375
-	{         0, 12500,              0, 13750,              0, 15000}, //  57600	0.0005208333	0.000572917 	0.000625
+	{        27, 64286,             30, 63871,             32, 65455}, //   1200	25      	27.5    	30
+	{        13, 64286,             15, 61875,             16, 63529}, //   2400	12.5    	13.75   	15
+	{         6, 64286,              7, 61875,              8, 60000}, //   4800	6.25    	6.875   	7.5
+	{         3, 56250,              3, 61875,              4, 54000}, //   9600	3.125   	3.4375  	3.75
+	{         2, 50000,              2, 55000,              2, 60000}, //  14400	2.0833  	2.2917  	2.5
+	{         1, 56250,              1, 61875,              2, 45000}, //  19200	1.5625  	1.71875 	1.875
+	{         1, 37500,              1, 41250,              1, 45000}, //  28800	1.0417  	1.1458  	1.25
+	{         0, 56250,              0, 61875,              1, 33750}, //  38400	0.78125 	0.859375	0.9375
+	{         0, 37500,              0, 41250,              0, 45000}, //  57600	0.5208  	0.5729  	0.625
 	// 60 bits (6 frames)     66 bits (6 frames)     72 bits (6 frames)
 	// TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT
-	{         0, 12500,              0, 13750,              0, 15000}, // 115200	0.000520833 	0.0005729167	0.000625
+	{         0, 37500,              0, 41250,              0, 45000}, // 115200	0.5208  	0.5729  	0.625
 	// 120 bits (12 frames)   132 bits (12 frames)   144 bits (12 frames)
 	// TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT     TIMx_PSC, TIMx_CNT
-	{         0, 12500,              0, 13750,              0, 15000}, // 230400	0.000520833 	0.0005729167	0.000625
+	{         0, 37500,              0, 41250,              0, 45000}, // 230400	0.5208  	0.5729  	0.625
 };
 
-/* Time to delay TX empty notification, rounded up to nearest millisecond */
-int tx_empty_delay[] = {
-	64, //    300
-	16, //   1200
-	8, //   2400
-	4, //   4800
-	2, //   9600
-	1, //  14400
-	1, //  19200
-	1, //  28800
-	1, //  38400
-	1, //  57600
-	1, // 115200
-	1, // 230400
-};
+/* Frame length in bits: start + the USART word (dev->bits, parity included) + stop bits
+ * (1.5 counts as 2 to round up). */
+static uint32_t frame_bits(const struct uart_t *dev) {
+	uint32_t stop = (dev->stopbits == USART_STOPBITS_1_5 || dev->stopbits == USART_STOPBITS_2) ? 2 : 1;
+	return 1 + dev->bits + stop;
+}
+
+/* Minimum time to delay TX empty notification and the dir drop, rounded up to nearest millisecond.
+ * The countdown starts when the last byte is loaded into the USART, with up to two frames still
+ * on the wire; sys_tick_handler() also waits for the USART's TC flag. */
+static int tx_empty_delay_ms(const struct uart_t *dev) {
+	uint32_t bits = 2 * frame_bits(dev);
+	return (int)((bits * 1000 + dev->baud - 1) / dev->baud);
+}
 
 /* Time to buffer ctrl line changes rounded up to nearest millisecond */
 int ctrl_delay[] = {
-	512, //    300
 	256, //   1200
 	128, //   2400
 	64, //   4800
@@ -219,10 +223,10 @@ void send_rx(struct uart_t *dev);
  */
 #ifdef UART_TRACE_ENABLED
 void do_uart_trace(struct uart_t *dev, int line) {
-	cm_disable_interrupts();
-	dev->trace_buf[dev->trace_count % UART_TRACE_BUF_SIZE] = (uint16_t)line;
-	dev->trace_count++;
-	cm_enable_interrupts();
+	CM_ATOMIC_BLOCK() {
+		dev->trace_buf[dev->trace_count % UART_TRACE_BUF_SIZE] = (uint16_t)line;
+		dev->trace_count++;
+	}
 }
 #endif
 
@@ -233,21 +237,19 @@ void do_uart_trace(struct uart_t *dev, int line) {
 static void schedule_ctrl_update(struct uart_t *dev, bool tx_empty) {
 	//FIXME
 	if (nt124_get_config()) {
-		cm_disable_interrupts();
+		CM_ATOMIC_BLOCK() {
+			/* Set appropriate down counter if it isn't already counting */
+			if (tx_empty && dev->tx_empty_count_down == -1)
+				dev->tx_empty_count_down = tx_empty_delay_ms(dev);
+			else if(!tx_empty && dev->ctrl_count_down == -1)
+				dev->ctrl_count_down = ctrl_delay[dev->baud_index];
 
-		/* Set appropriate down counter if it isn't already counting */
-		if (tx_empty && dev->tx_empty_count_down == -1)
-			dev->tx_empty_count_down = tx_empty_delay[dev->baud_index];
-		else if(!tx_empty && dev->ctrl_count_down == -1)
-			dev->ctrl_count_down = ctrl_delay[dev->baud_index];
-
-		if (!g_systick_in_use) {
-			systick_interrupt_enable();
-			systick_counter_enable();
-			g_systick_in_use = true;
+			if (!g_systick_in_use) {
+				systick_interrupt_enable();
+				systick_counter_enable();
+				g_systick_in_use = true;
+			}
 		}
-
-		cm_enable_interrupts();
 		UART_TRACE(dev, __LINE__);
 	}
 }
@@ -278,15 +280,13 @@ static void raw_ctrl_update_sent(struct uart_t *dev, bool tx_empty) {
 }
 
 static void ctrl_update_sent(struct uart_t *dev, bool tx_empty) {
-	cm_disable_interrupts();
+	CM_ATOMIC_BLOCK() {
+		if (g_systick_in_use) {
+			raw_ctrl_update_sent(dev, tx_empty);
 
-	if (g_systick_in_use) {
-		raw_ctrl_update_sent(dev, tx_empty);
-
-		disable_systick_if_unused();
+			disable_systick_if_unused();
+		}
 	}
-
-	cm_enable_interrupts();
 	UART_TRACE(dev, __LINE__);
 }
 
@@ -299,27 +299,39 @@ static bool send_ctrl_update(struct uart_t *dev, bool tx_empty) {
 		if (dev->tx_empty)
 			reply |= ACM_CTRL_TXEMPTY;
 
-		if (usbd_ep_write_packet(usbdev, dev->ep, &reply, 2) == 0) {
-			dev->ctrl_update_retries++;
-			if( dev->ctrl_update_retries < 50 )
-				return false;
+		// Global critical section, not just this port's own IRQs: this
+		// call and send_rx()'s/uart_TX_DMA_empty()'s/usbuart_usb_out_cb()'s
+		// all touch the same shared USB stack state regardless of which
+		// port they're for.
+		bool write_failed;
+		CM_ATOMIC_BLOCK() {
+			write_failed = (usbd_ep_write_packet(usbdev, dev->ep, &reply, 2) == 0);
 		}
-		dev->ctrl_update_retries = 0;
+		if (write_failed) {
+			/* IN endpoint still busy -- try again next tick. Unlike
+			 * RX data, there's no fixed-size buffer at risk here
+			 * (the reply is always recomputed live from current
+			 * state), so just keep retrying until it goes through
+			 * instead of giving up and claiming it was sent. */
+			return false;
+		}
 
 		raw_ctrl_update_sent(dev, tx_empty);
 		UART_TRACE(dev, __LINE__);
 		return true;
 	}
-	
+
 	return false;
 }
 
 void sys_tick_handler(void) {
 	uint16_t i;
 	bool update_sent = false;
-	
+
 	for (i = 0; i < sizeof(uarts)/sizeof(uarts[0]); i++) {
-		if (uarts[i].tx_empty_count_down == 0) {
+		/* A byte held behind CTS leaves TC clear, so keep waiting for it. */
+		if (uarts[i].tx_empty_count_down == 0 &&
+		    (USART_SR(uarts[i].hardware->usart) & USART_SR_TC)) {
 			if (uarts[i].tx_state == TX_IDLE) {
 				gpio_clear(uarts[i].hardware->dir.port,
 					   uarts[i].hardware->dir.pin);
@@ -357,24 +369,25 @@ static void set_uart_parameters(struct uart_t *dev) {
 	UART_TRACE(dev, __LINE__);
 	for (index = sizeof(tim_table)/sizeof(tim_table[0]) - 1; index >= 0; index--) {
 		// Loop from fastest baud to slowest baud
-		// look for baud value >= to the baud at index
-		if (dev->baud < baud_list[index]) {
+		// look for baud value >= to the baud at index. index 0 (the
+		// slowest table entry) always matches on its turn regardless,
+		// flooring anything below it (e.g. a requested baud < 1200,
+		// including the no-longer-listed 300 -- see the comment on
+		// baud_list[] above) to the slowest supported baud instead of
+		// leaving the loop with index == -1, which left dev->baud_index
+		// == -1 and was used later to index ctrl_delay[] out of bounds.
+		if (index > 0 && dev->baud < baud_list[index]) {
 			continue;
 		}
 		dev->baud = baud_list[index];
-		if (	// FRAME LENGTH = 10 BITS
-			(dev->bits == 8 && dev->parity == USART_PARITY_NONE && (dev->stopbits == USART_STOPBITS_1 || dev->stopbits == USART_STOPBITS_0_5)) )
-		{
+		uint32_t frame = frame_bits(dev);
+		if (frame <= 10) {
 			TIMx_PSC = tim_table[index][0];
 			TIMx_CNT = tim_table[index][1];
-		} else if (	// FRAME LENGTH = 12 BITS
-			(dev->bits == 8 && (dev->parity == USART_PARITY_EVEN || dev->parity == USART_PARITY_ODD) && (dev->stopbits == USART_STOPBITS_2 || dev->stopbits == USART_STOPBITS_1_5)) ||
-			(dev->bits == 9 &&  dev->parity == USART_PARITY_NONE                                     && (dev->stopbits == USART_STOPBITS_2 || dev->stopbits == USART_STOPBITS_1_5)) )
-		{
+		} else if (frame >= 12) {
 			TIMx_PSC = tim_table[index][4];
 			TIMx_CNT = tim_table[index][5];
-		} else
-		{	// FRAME LENGTH = 11 BITS
+		} else {	// FRAME LENGTH = 11 BITS
 			TIMx_PSC = tim_table[index][2];
 			TIMx_CNT = tim_table[index][3];
 		}
@@ -572,7 +585,18 @@ inline static void usbuart_usb_out_cb(struct uart_t *uart, usbd_device *dev) {
 
 	nvic_disable_irq(uart->hardware->tx.dma_irqn);
 	UART_TRACE(uart, __LINE__);
-	if ((uart->tx_state == TX_WORKING || uart->tx_state == TX_FULL) && (uart->tx_num_to_send)) {
+	if (!nt124_get_config()) {
+		/* Not configured -- the USB peripheral already ACKed this OUT
+		 * packet at the hardware level before we got here, so the host
+		 * believes the write succeeded regardless of what we do now.
+		 * Drain it (so the endpoint doesn't appear stuck and CTR_RX
+		 * gets cleared) but discard it instead of forwarding it to the
+		 * physical UART -- mirrors the nt124_get_config() gate already
+		 * in send_rx() on the RX side. */
+		CM_ATOMIC_BLOCK() {
+			usbd_ep_read_packet(dev, uart->ep, uart->buffers[uart->tx_curr_buffer_index], CDCACM_PACKET_SIZE);
+		}
+	} else if ((uart->tx_state == TX_WORKING || uart->tx_state == TX_FULL) && (uart->tx_num_to_send)) {
 		// DMA is still working or the second buffer has some data
 		uart->tx_state = TX_FULL;
 		/* Clear the CTR_RX bit so we aren't notified again */
@@ -580,10 +604,19 @@ inline static void usbuart_usb_out_cb(struct uart_t *uart, usbd_device *dev) {
 		UART_TRACE(uart, __LINE__);
 	} else {
 		UART_TRACE(uart, __LINE__);
-		len = usbd_ep_read_packet(dev, uart->ep, uart->buffers[uart->tx_curr_buffer_index], CDCACM_PACKET_SIZE);
+		CM_ATOMIC_BLOCK() {
+			len = usbd_ep_read_packet(dev, uart->ep, uart->buffers[uart->tx_curr_buffer_index], CDCACM_PACKET_SIZE);
+		}
 		if ((uart->tx_state != TX_WORKING) && (len)) {
-			gpio_set(uart->hardware->dir.port, uart->hardware->dir.pin);
-			uart->tx_empty = false;
+			// Cancel the TX-empty countdown and mark busy before raising dir,
+			// or SysTick can see TX_IDLE and drop dir mid-transmission.
+			CM_ATOMIC_BLOCK() {
+				uart->tx_empty_count_down = -1;
+				uart->tx_state = TX_WORKING;
+				uart->tx_empty = false;
+				gpio_set(uart->hardware->dir.port, uart->hardware->dir.pin);
+				disable_systick_if_unused();
+			}
 			uart->tx_dma_buffer_index = uart->tx_curr_buffer_index;
 			// disable the DMA channel (It should already be disabled when the state is set to TX_IDLE)
 			dma_disable_channel(uart->hardware->tx.dma, uart->hardware->tx.channel);
@@ -592,8 +625,6 @@ inline static void usbuart_usb_out_cb(struct uart_t *uart, usbd_device *dev) {
 			dma_set_memory_address(uart->hardware->tx.dma, uart->hardware->tx.channel, (uint32_t)(uart->buffers[uart->tx_dma_buffer_index]));
 			dma_set_number_of_data(uart->hardware->tx.dma, uart->hardware->tx.channel, len);
 			uart->tx_curr_buffer_index = ((uart->tx_curr_buffer_index + 1) % NUM_TX_BUFFERS);
-			// set to (Working)
-			uart->tx_state = TX_WORKING;
 			// enable the uart TX DMA interrupt
 			usart_enable_tx_dma(uart->hardware->usart);
 			// enable DMA channel
@@ -618,42 +649,61 @@ void usbuart_usb_in_cb3(usbd_device *dev, uint8_t ep) { send_rx(&uarts[2]); (voi
 void usbuart_usb_in_cb4(usbd_device *dev, uint8_t ep) { send_rx(&uarts[3]); (void) dev; (void) ep; }
 
 void usbuart_set_line_coding(struct uart_t *dev, struct usb_cdc_line_coding *coding) {
+	uint32_t new_stopbits = dev->stopbits;
+	uint32_t new_parity = dev->parity;
+	uint8_t new_bits;
+
 	UART_TRACE(dev, __LINE__);
-	dev->baud = coding->dwDTERate;
 	switch(coding->bCharFormat) {
 	case 0:
-		dev->stopbits = USART_STOPBITS_1;
+		new_stopbits = USART_STOPBITS_1;
 		break;
 	case 1:
-		dev->stopbits = USART_STOPBITS_1_5;
+		new_stopbits = USART_STOPBITS_1_5;
 		break;
 	case 2:
-		dev->stopbits = USART_STOPBITS_2;
+		new_stopbits = USART_STOPBITS_2;
 		break;
 	}
 	switch(coding->bParityType) {
 	case 0:
-		dev->parity = USART_PARITY_NONE;
+		new_parity = USART_PARITY_NONE;
 		break;
 	case 1:
-		dev->parity = USART_PARITY_ODD;
+		new_parity = USART_PARITY_ODD;
 		break;
 	case 2:
-		dev->parity = USART_PARITY_EVEN;
+		new_parity = USART_PARITY_EVEN;
 		break;
 	}
 	switch(coding->bDataBits) {
 	case 7:
-		dev->bits = 8;
+		new_bits = 8;
 		break;
 	case 8:
 	default:
-		if (dev->parity == USART_PARITY_NONE)
-			dev->bits = 8;
+		if (new_parity == USART_PARITY_NONE)
+			new_bits = 8;
 		else
-			dev->bits = 9;
+			new_bits = 9;
 		break;
 	}
+
+	/* set_uart_parameters() disables then re-enables the USART (UE 0->1)
+	 * with TE already set, which per the STM32 reference manual sends an
+	 * idle frame as the first thing back out -- a receiver can read that
+	 * idle frame as a spurious 0xFF byte prepended to the next real
+	 * transmission. Skip the whole reconfigure when the host is just
+	 * re-sending the line coding we're already using. */
+	if (coding->dwDTERate == dev->baud && new_stopbits == dev->stopbits &&
+	    new_parity == dev->parity && new_bits == dev->bits) {
+		return;
+	}
+
+	dev->baud = coding->dwDTERate;
+	dev->stopbits = new_stopbits;
+	dev->parity = new_parity;
+	dev->bits = new_bits;
 	/* need to make certain we can change at this time (is DMA finished, lines set at state saying no longer trying to send) */
 	set_uart_parameters(dev);
 }
@@ -733,7 +783,9 @@ inline static void uart_TX_DMA_empty(struct uart_t *dev) {
 
 			if (dev->tx_state == TX_FULL) {
 				dev->tx_state = TX_WORKING;
-				dev->tx_num_to_send = usbd_ep_read_packet(usbdev, dev->ep, dev->buffers[dev->tx_curr_buffer_index], CDCACM_PACKET_SIZE);
+				CM_ATOMIC_BLOCK() {
+					dev->tx_num_to_send = usbd_ep_read_packet(usbdev, dev->ep, dev->buffers[dev->tx_curr_buffer_index], CDCACM_PACKET_SIZE);
+				}
 				UART_TRACE(dev, __LINE__);
 			} else {
 				dev->tx_state = TX_WORKING;
@@ -759,6 +811,24 @@ void UART3_TX_DMA_ISR(void) { uart_TX_DMA_empty(&uarts[2]); }
 void UART4_TX_DMA_ISR(void) { uart_TX_DMA_empty(&uarts[3]); }
 
 static void process_rx(struct uart_t *dev) {
+	// Nothing received since DMA was last re-armed, but the previous buffer is still unsent:
+	// re-arming again would overwrite it. Resume DMA as it was and retry the send.
+	if ((dev->rx_state & RX_NEED_SERVICE) &&
+	    DMA_CNDTR(dev->hardware->rx.dma, dev->hardware->rx.channel) == RX_BUFFER_SIZE) {
+		dma_enable_channel(dev->hardware->rx.dma, dev->hardware->rx.channel);
+		send_rx(dev);
+		return;
+	}
+	// If RX_NEED_SERVICE is still set, send_rx() hasn't managed to deliver
+	// the previous buffer yet -- but DMA has already been re-armed into
+	// the other buffer regardless of that (see uart_RX_DMA/uart_RX_timer),
+	// so num_read/rx_dma_index below are about to be overwritten and that
+	// pending buffer's data lost. There are only 2 physical rx_buffer
+	// slots and nowhere to hold a 3rd buffer's worth, so flag it as an
+	// overrun rather than silently losing it with no trace.
+	if (dev->rx_state & RX_NEED_SERVICE)
+		dev->rx_state |= RX_OR_ERROR;
+
 	// get the number of characters read
 	dev->num_read = RX_BUFFER_SIZE - DMA_CNDTR(dev->hardware->rx.dma, dev->hardware->rx.channel);
 	// reset the DMA with the other buffer
@@ -791,6 +861,17 @@ void send_rx(struct uart_t *dev) {
 
 			dev->usb_in_tx_state = USB_TX_WORKING;
 			ctrl_state = uart_get_control_line_state(dev);
+			/* Surface line errors accumulated since the last successfully
+			 * delivered packet -- dev->rx_state tracked these already but
+			 * nothing ever reported them to the host. No ACM_CTRL_* bit
+			 * exists for RX_N_ERROR (noise); it's cleared below with the
+			 * others but not reportable here. */
+			if (dev->rx_state & RX_F_ERROR)
+				ctrl_state |= ACM_CTRL_FRAMING;
+			if (dev->rx_state & RX_P_ERROR)
+				ctrl_state |= ACM_CTRL_PARITY;
+			if (dev->rx_state & RX_OR_ERROR)
+				ctrl_state |= ACM_CTRL_OVERRUN;
 			reply_buf[0] = (uint8_t)(ctrl_state & 0xff);
 			reply_buf[1] = (uint8_t)(ctrl_state >> 8);
 
@@ -806,21 +887,31 @@ void send_rx(struct uart_t *dev) {
 				}
 			}
 
-			if(usbd_ep_write_packet(usbdev, dev->ep, reply_buf, len+2) == 0) {
+			bool write_failed;
+			CM_ATOMIC_BLOCK() {
+				write_failed = (usbd_ep_write_packet(usbdev, dev->ep, reply_buf, len+2) == 0);
+			}
+			if (write_failed) {
 				serviced = false;
 			} else {
 				ctrl_update_sent(dev, false);
 			}
 
 			dev->usb_in_tx_state = USB_TX_IDLE;
+		} else {
+			/* Not configured (e.g. mid-enumeration, or between a
+			 * SET_CONFIGURATION(0) and the host reconfiguring) --
+			 * there's nowhere to deliver this buffer right now.
+			 * Leave RX_NEED_SERVICE set so it's retried once
+			 * configured again, the same as a failed
+			 * usbd_ep_write_packet(), instead of silently dropping
+			 * the data and its error flags below. */
+			serviced = false;
 		}
 
 		if (serviced) {
-			// clear and disable the timer
-			timer_clear_flag(dev->hardware->timer, TIM_SR_UIF);
-			timer_disable_irq(dev->hardware->timer, TIM_DIER_UIE);
-
-			dev->rx_state &= ~RX_NEED_SERVICE;
+			dev->rx_state &= ~(RX_NEED_SERVICE | RX_P_ERROR | RX_F_ERROR |
+					    RX_N_ERROR | RX_OR_ERROR);
 		}
 	}
 	
@@ -842,11 +933,25 @@ inline static void uart_RX_DMA(struct uart_t *dev) {
 		UART_TRACE(dev, __LINE__);
 	}
 	if (dma_get_interrupt_flag(dev->hardware->rx.dma, dev->hardware->rx.channel, DMA_TEIF)) {
-		// DMA error was encountered
-		// TODO: Better handiling should be implemented and not just disable the uart
+		// Recover immediately rather than leaving the port dead -- see
+		// commit message. RX_DMA_ERROR is a diagnostic marker only
+		// (not reported to the host -- nothing it could do with it).
 		dma_clear_interrupt_flags(dev->hardware->rx.dma, dev->hardware->rx.channel, DMA_TEIF);
-		dev->rx_state |= RX_DMA_ERROR;
 		usart_disable(dev->hardware->usart);
+		dev->rx_state = RX_DMA_ERROR;
+		dev->rx_dma_index = 0;
+		dma_set_memory_address(dev->hardware->rx.dma, dev->hardware->rx.channel, (uint32_t)(dev->rx_buffer[0]));
+		dma_set_number_of_data(dev->hardware->rx.dma, dev->hardware->rx.channel, RX_BUFFER_SIZE);
+		dma_enable_channel(dev->hardware->rx.dma, dev->hardware->rx.channel);
+		timer_clear_flag(dev->hardware->timer, TIM_SR_UIF);
+		timer_disable_counter(dev->hardware->timer);
+		timer_set_counter(dev->hardware->timer, 0);
+		timer_enable_counter(dev->hardware->timer);
+		timer_enable_irq(dev->hardware->timer, TIM_DIER_UIE);
+		usart_enable(dev->hardware->usart);
+		nvic_enable_irq(dev->hardware->timer_irqn);
+		nvic_enable_irq(dev->hardware->rx.dma_irqn);
+		nvic_enable_irq(dev->hardware->irqn);
 		UART_TRACE(dev, __LINE__);
 	}
 }
@@ -861,11 +966,15 @@ void UART4_RX_DMA_ISR(void) { uart_RX_DMA(&uarts[3]); }
 inline static void uart_RX(struct uart_t *dev) {
 	uint32_t uart_sr = USART_SR(dev->hardware->usart);
 	UART_TRACE(dev, __LINE__);
+	// Guards the timer restart below, shared by both branches.
+	nvic_disable_irq(dev->hardware->timer_irqn);
 	if (uart_sr & (USART_SR_PE | USART_SR_FE | USART_SR_NE | USART_SR_ORE)) {
 		UART_TRACE(dev, __LINE__);
-		// read character to clear the error flag
+		// read character to clear the error flag (see commit message --
+		// DMA's own read of USART_DR doesn't reliably clear it here).
 		usart_recv(dev->hardware->usart);
-		// store which error occured
+		// Guards the rx_state writes below from uart_RX_DMA()/uart_RX_timer().
+		nvic_disable_irq(dev->hardware->rx.dma_irqn);
 		if (uart_sr & USART_SR_PE)
 			dev->rx_state |= RX_P_ERROR;
 		if (uart_sr & USART_SR_FE)
@@ -874,19 +983,16 @@ inline static void uart_RX(struct uart_t *dev) {
 			dev->rx_state |= RX_N_ERROR;
 		if (uart_sr & USART_SR_ORE)
 			dev->rx_state |= RX_OR_ERROR;
-	} else {
-		nvic_disable_irq(dev->hardware->timer_irqn);
-		// clear the flags if not already cleared
-		timer_clear_flag(dev->hardware->timer, TIM_SR_UIF);
-		USART_SR(dev->hardware->usart) &= ~USART_SR_RXNE;
-		// (re)start timer
-		timer_disable_counter(dev->hardware->timer);
-		timer_set_counter(dev->hardware->timer, 0);
-		timer_enable_counter(dev->hardware->timer);
-		timer_enable_irq(dev->hardware->timer, TIM_DIER_UIE);
-		// IRQ# for timer is always enabled
-		nvic_enable_irq(dev->hardware->timer_irqn);
+		nvic_enable_irq(dev->hardware->rx.dma_irqn);
 	}
+	// (Re)start the idle-gap timer on every byte, error or not.
+	// DMA clears RXNE itself; don't also clear it here.
+	timer_clear_flag(dev->hardware->timer, TIM_SR_UIF);
+	timer_disable_counter(dev->hardware->timer);
+	timer_set_counter(dev->hardware->timer, 0);
+	timer_enable_counter(dev->hardware->timer);
+	timer_enable_irq(dev->hardware->timer, TIM_DIER_UIE);
+	nvic_enable_irq(dev->hardware->timer_irqn);
 	UART_TRACE(dev, __LINE__);
 }
 void UART1_RX_ISR(void) { uart_RX(&uarts[0]); }
@@ -900,6 +1006,14 @@ inline static void uart_RX_timer(struct uart_t *dev) {
 	nvic_disable_irq(dev->hardware->rx.dma_irqn);
 	nvic_disable_irq(dev->hardware->irqn);
 	nvic_disable_irq(dev->hardware->timer_irqn);
+	// Clear our own trigger condition unconditionally, the same way
+	// uart_RX_DMA() clears DMA_TCIF for itself before calling process_rx().
+	// If this is left to send_rx()'s success path instead, a failed send
+	// (host not draining the IN endpoint) leaves TIM_SR_UIF set and
+	// TIM_DIER_UIE enabled while send_rx() unconditionally re-enables
+	// timer_irqn at the NVIC -- an immediate self-retrigger, forever.
+	timer_clear_flag(dev->hardware->timer, TIM_SR_UIF);
+	timer_disable_irq(dev->hardware->timer, TIM_DIER_UIE);
 	UART_TRACE(dev, __LINE__);
 	process_rx(dev);
 	UART_TRACE(dev, __LINE__);
@@ -970,10 +1084,8 @@ void exti9_5_isr(void) {
 		flags & uarts[0].hardware->cts.pin)
 		schedule_ctrl_update(&uarts[0], false);
 
-	// TODO: Determine if there is an error here. It looks like there is one
-	// with &uarts[1] not being &uarts[3]
 	if (flags & uarts[3].hardware->dcd.pin)
-		schedule_ctrl_update(&uarts[1], false);
+		schedule_ctrl_update(&uarts[3], false);
 }
 
 /*

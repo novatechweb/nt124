@@ -1,0 +1,62 @@
+# Settings for soak.py. Copy to soak.toml and edit; run with
+#     python3 -u soak.py soak.toml 2>&1 | tee soak.log
+#
+# Any setting left out takes the default shown. A misspelled setting is an
+# error, not ignored.
+
+# Which transceiver mode the pairs are wired for. This only decides what
+# the other settings may be:
+#   rs232  full or half duplex, optional modem-line handshake
+#   rs422  full or half duplex
+#   rs485  half duplex only (2-wire, one talker at a time)
+#   fiber  point-to-point, full or half duplex (the ring is not supported)
+mode = "rs232"
+
+# full: both ends of a pair send at the same time.
+# half: one direction at a time; after each burst everything sent has to
+#       arrive before the other end may send.
+duplex = "full"
+
+# rs232 only. Software flow control with the modem lines used as plain
+# signals (hardware RTS/CTS flow control stays off): before every message
+# the sender raises RTS, the far end answers by raising DTR (it follows the
+# CTS that RTS drives), the sender sees DSR, sends, drains, checks DSR is
+# still up, drops RTS and waits for DSR to drop. Needs the harness cable:
+# RTS to the far CTS, DTR to the far DSR.
+handshake = false
+
+# One line setting for the whole run.
+baud = 115200
+databits = 8
+parity = "n"      # n, o or e
+stopbits = 1.0    # 1.0, 1.5 or 2.0
+
+# Seed for the data and the traffic plan; printed at the start and with any
+# failure. Left out, it is the start time.
+# seed = 1
+
+# Seconds without progress before the run is declared stuck. The time a
+# full-size message needs on the wire at the chosen baud is added to this.
+stall_timeout = 30.0
+
+# Seconds between progress lines.
+progress_interval = 60.0
+
+# The wired pairs; each device appears once. Every pair carries both
+# directions. Which devices are paired is whatever was cabled; see
+# tests/embedded/wiring/pairs.example.toml.
+[[pair]]
+a = "/dev/ttyNT8"
+b = "/dev/ttyNT12"
+
+[[pair]]
+a = "/dev/ttyNT9"
+b = "/dev/ttyNT13"
+
+[[pair]]
+a = "/dev/ttyNT10"
+b = "/dev/ttyNT14"
+
+[[pair]]
+a = "/dev/ttyNT11"
+b = "/dev/ttyNT15"
